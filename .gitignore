@@ -1,0 +1,10 @@
+.env
+.gradle/
+build/
+local.properties
+*.apk
+release/
+.DS_Store
+.idea/
+*.iml
+icons-src/*-512.png

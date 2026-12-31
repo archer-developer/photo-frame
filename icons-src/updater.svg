@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22b0a8"/>
+      <stop offset="1" stop-color="#13244a"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd98e"/>
+      <stop offset="1" stop-color="#ff9a5a"/>
+    </linearGradient>
+    <clipPath id="pic"><rect x="108" y="120" width="224" height="184" rx="5"/></clipPath>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="104" fill="url(#bg)"/>
+  <!-- smaller frame, up and left -->
+  <rect x="80" y="112" width="280" height="240" rx="16" fill="#000" opacity="0.30" filter="url(#sh)"/>
+  <rect x="80" y="96" width="280" height="240" rx="16" fill="#f7f0e3"/>
+  <rect x="108" y="120" width="224" height="184" rx="5" fill="url(#sky)"/>
+  <g clip-path="url(#pic)">
+    <circle cx="276" cy="176" r="25" fill="#fff4c9"/>
+    <polygon points="108,304 184,194 242,268 286,216 332,274 332,304" fill="#c9553d"/>
+    <polygon points="108,304 160,244 212,304" fill="#8a2f3b"/>
+  </g>
+  <!-- update badge -->
+  <circle cx="372" cy="372" r="92" fill="#000" opacity="0.28" filter="url(#sh)"/>
+  <circle cx="372" cy="366" r="88" fill="#ffffff"/>
+  <g transform="translate(0,-6)" fill="none" stroke="#13244a" stroke-width="20" stroke-linecap="round">
+    <path d="M323.1 354.2 A52 52 0 0 1 420.9 354.2"/>
+    <path d="M420.9 389.8 A52 52 0 0 1 323.1 389.8"/>
+  </g>
+  <g transform="translate(0,-6)" fill="#13244a">
+    <polygon points="439.7,347.4 402.1,361.0 430.5,380.5"/>
+    <polygon points="304.3,396.6 341.9,383.0 313.5,363.5"/>
+  </g>
+</svg>

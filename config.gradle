@@ -1,0 +1,27 @@
+// Shared by :app and :updater. Reads ../.env (never committed) and exposes it as BuildConfig fields.
+def env = [:]
+def envFile = rootProject.file('.env')
+if (envFile.exists()) {
+    envFile.eachLine { line ->
+        def t = line.trim()
+        if (t && !t.startsWith('#') && t.contains('=')) {
+            def i = t.indexOf('=')
+            env[t.substring(0, i).trim()] = t.substring(i + 1).trim()
+        }
+    }
+}
+def q = { String k, String d -> '"' + env.get(k, d).replace('\\', '\\\\').replace('"', '\\"') + '"' }
+def n = { String k, String d -> env.get(k, d).replaceAll('[^0-9]', '') ?: d }
+
+ext.nasFields = { cfg ->
+    cfg.buildConfigField "String", "NAS_URL", q('NAS_URL', '')
+    cfg.buildConfigField "String", "NAS_USER", q('NAS_USER', '')
+    cfg.buildConfigField "String", "NAS_PASSWORD", q('NAS_PASSWORD', '')
+    cfg.buildConfigField "String", "NAS_FOLDER", q('NAS_FOLDER', '/PhotoFrame')
+    cfg.buildConfigField "String", "LOG_FOLDER", q('LOG_FOLDER', '/home/frame-logs')
+    cfg.buildConfigField "String", "APP_FOLDER", q('APP_FOLDER', '/photo-frame/_app')
+    cfg.buildConfigField "int", "SLIDE_SECONDS", n('SLIDE_SECONDS', '30')
+    cfg.buildConfigField "int", "SYNC_MINUTES", n('SYNC_MINUTES', '60')
+    cfg.buildConfigField "int", "REPORT_MINUTES", n('REPORT_MINUTES', '15')
+    cfg.buildConfigField "int", "UPDATE_MINUTES", n('UPDATE_MINUTES', '60')
+}

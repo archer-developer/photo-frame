@@ -1,0 +1,50 @@
+apply plugin: 'com.android.application'
+apply from: rootProject.file('config.gradle')
+
+// Release signing: keystore lives outside the repo (~/.photoframe-keys), never commit it.
+def ksProps = new Properties()
+def ksFile = new File(System.getProperty('user.home'), '.photoframe-keys/keystore.properties')
+if (ksFile.exists()) ksFile.withInputStream { ksProps.load(it) }
+
+android {
+    compileSdkVersion 33
+    buildToolsVersion "33.0.1"
+
+    defaultConfig {
+        applicationId "dev.photoframe.updater"
+        minSdkVersion 21
+        targetSdkVersion 22
+        versionCode 6
+        versionName "1.5"
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        nasFields(delegate)
+    }
+    lintOptions {
+        disable 'ExpiredTargetSdkVersion', 'OldTargetApi'
+    }
+    signingConfigs {
+        release {
+            if (ksProps.containsKey('storeFile')) {
+                storeFile file(ksProps['storeFile'])
+                storePassword ksProps['storePassword']
+                keyAlias ksProps['keyAlias']
+                keyPassword ksProps['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            debuggable false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation project(':common')
+}

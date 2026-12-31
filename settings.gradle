@@ -1,0 +1,2 @@
+include ':common', ':app', ':updater'
+rootProject.name = 'photoframe'
