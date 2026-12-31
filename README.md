@@ -1,144 +1,149 @@
 # Photo Frame
 
-Фоторамка из старого планшета (Lenovo TAB 2 A8-50LC, Android 5.1) на основе NAS Synology.
-Показывает бесконечное слайдшоу из локального кеша, сама подтягивает новые фото с NAS,
-пишет логи на NAS и обновляется удалённо.
+A photo frame built from an old tablet (Lenovo TAB 2 A8-50LC, Android 5.1) and a Synology NAS.
+It shows an endless slideshow from a local cache, pulls new photos from the NAS on its own,
+writes its logs to the NAS and can be updated remotely.
 
-Состоит из трёх модулей:
+It consists of three modules:
 
-| Модуль | Назначение |
+| Module | Purpose |
 |---|---|
-| `app` (`dev.photoframe`) | Слайдшоу + синхронизация фото + отчёты. Является домашним экраном (Home) |
-| `updater` (`dev.photoframe.updater`) | Ищет новую версию `app` на NAS, ставит её, следит что `app` жив |
-| `common` | TLS (Conscrypt), клиент File Station, журнал событий, обработчик падений |
+| `app` (`dev.photoframe`) | Slideshow + photo sync + reporting. Acts as the Home screen |
+| `updater` (`dev.photoframe.updater`) | Looks for a new `app` version on the NAS, installs it, and checks that `app` is alive |
+| `common` | TLS (Conscrypt), File Station client, event log, crash handler |
 
-Секреты в репозиторий не попадают: `.env` и ключ подписи лежат вне git.
+Secrets never go into the repository: `.env` and the signing key live outside git.
 
-## Как это работает
+## How it works
 
 ```
-NAS (Synology)                                   планшет
-/photo-frame/            фото (только чтение)  →  app: кеш files/photos, слайдшоу
-/photo-frame/_app/       version.json + APK    →  updater: проверка раз в 15 мин
-/home/frame-logs/frame/    ← логи и status.json ←  app
-/home/frame-logs/updater/  ← логи и status.json ←  updater
+NAS (Synology)                                    tablet
+/photo-frame/            photos (read-only)    ->  app: cache in files/photos, slideshow
+/photo-frame/_app/       version.json + APK    ->  updater: checks every 15 min
+/home/frame-logs/frame/    <- logs, status.json <-  app
+/home/frame-logs/updater/  <- logs, status.json <-  updater
 ```
 
-- **Фото.** `app` зеркалирует папку `NAS_FOLDER` (подпапки поддерживаются, папки на `_` пропускаются).
-  Новые файлы докачиваются, удалённые на NAS стираются. Раз в `SYNC_MINUTES` (60) и при каждом запуске.
-  Ошибка синхронизации ничего не удаляет; повторы через 1, 2, 4, 8, 16 минут. Без сети рамка показывает кеш.
-- **Логи.** События пишутся локально (JSON-lines, файл на день по UTC, хранятся 14 дней) и раз в
-  `REPORT_MINUTES` (15) заливаются на NAS вместе с `status.json` (версия, батарея, сеть, число фото,
-  результат последней синхронизации). Без сети копятся и уходят позже. Падения пишутся со стеком.
-- **Обновления.** `updater` читает `version.json`, скачивает APK, сверяет SHA-256 и пакет/версию внутри APK,
-  затем просит системный установщик. Кнопки «Установить»/«Готово» нажимает служба доступности,
-  но только в окне установщика и только 3 минуты после запроса самого updater.
-  Android не примет APK, подписанный другим ключом, поэтому подмена файла на NAS не опасна.
-- **Устойчивость.** `app` — Home-приложение (кнопка «Домой» возвращает рамку, старт сразу после загрузки);
-  после падения перезапускается сам; после обновления стартует по `MY_PACKAGE_REPLACED`;
-  `updater` каждые 5 минут проверяет, что процесс `app` существует, и запускает его при необходимости.
-- **TLS.** На Android 5.1 нет TLS 1.3 и корней ISRG (Let's Encrypt). Подключаем Conscrypt и кладём
-  корни ISRG X1/X2 в приложение. Проверка сертификата и имени хоста остаётся включённой.
+- **Photos.** `app` mirrors the `NAS_FOLDER` folder (sub-folders are supported, folders starting with `_`
+  are skipped). New files are downloaded, files deleted on the NAS are removed locally. Runs every
+  `SYNC_MINUTES` (60) and on every start. A failed sync deletes nothing and is retried after 1, 2, 4, 8, 16
+  minutes. Without network the frame keeps showing the cache.
+- **Logs.** Events are written locally (JSON lines, one file per UTC day, kept for 14 days) and uploaded to the
+  NAS every `REPORT_MINUTES` (15) together with `status.json` (version, battery, network, photo count, result
+  of the last sync). Without network they pile up and are uploaded later. Crashes are logged with a stack trace.
+- **Updates.** `updater` reads `version.json`, downloads the APK, verifies its SHA-256 and the package name and
+  version inside the APK, then asks the system installer to install it. The "Install"/"Done" buttons are
+  pressed by an accessibility service, but only inside the installer window and only for 3 minutes after
+  the updater itself requested the install. Android refuses an APK signed with a different key, so a file
+  planted on the NAS cannot replace the frame.
+- **Resilience.** `app` is a Home application (the Home button returns to the frame, and it starts right after
+  boot); it restarts itself after a crash and starts on `MY_PACKAGE_REPLACED` after an update; every 5 minutes
+  `updater` checks that the `app` process exists and launches it if it does not.
+- **TLS.** Android 5.1 has neither TLS 1.3 nor the ISRG (Let's Encrypt) roots. We ship Conscrypt and bundle the
+  ISRG X1/X2 roots in the app. Certificate and host name verification stay fully enabled.
 
-## Подготовка NAS
+## NAS setup
 
-1. Пользователь (в примере `photo-frame`) с правом **только чтения** на общую папку с фото и доступом к File Station.
-2. Подпапка `_app` в этой общей папке, куда вы кладёте релизы (запись у вашего аккаунта, не у планшета).
-3. У пользователя должна быть запись в своей домашней папке (`/home/frame-logs/...` создаётся автоматически).
-4. 2FA для этого пользователя отключена. Порт HTTPS доступен из интернета.
+1. A user (`photo-frame` in the examples) with **read-only** access to the shared folder with photos and access
+   to File Station.
+2. A sub-folder `_app` in that shared folder, where you put releases (your account writes there, not the tablet).
+3. The user needs write access to its own home folder (`/home/frame-logs/...` is created automatically).
+4. 2FA is disabled for this user. The HTTPS port is reachable from the internet.
 
-## Конфигурация (`.env` в корне, не коммитится)
+## Configuration (`.env` in the project root, not committed)
 
 ```
 NAS_URL=https://nas.example.com:5001
 NAS_USER=photo-frame
 NAS_PASSWORD=...
-NAS_FOLDER=/photo-frame          # общая папка с фото
-SLIDE_SECONDS=30                 # смена слайда
-SYNC_MINUTES=60                  # синхронизация фото
-LOG_FOLDER=/home/frame-logs      # куда писать логи (относительно NAS)
-REPORT_MINUTES=15                # заливка логов и status.json
-APP_FOLDER=/photo-frame/_app     # релизы
-UPDATE_MINUTES=15                # проверка обновлений
+NAS_FOLDER=/photo-frame          # shared folder with photos
+SLIDE_SECONDS=30                 # slide duration
+SYNC_MINUTES=60                  # photo sync interval
+LOG_FOLDER=/home/frame-logs      # where logs are written on the NAS
+REPORT_MINUTES=15                # log and status.json upload interval
+APP_FOLDER=/photo-frame/_app     # releases
+UPDATE_MINUTES=15                # update check interval
 ```
 
-Значения вшиваются в оба APK при сборке. **Пароль нельзя менять без физического доступа к планшету**:
-после этого ни `app`, ни `updater` не смогут войти, а обновить их удалённо будет нечем.
+The values are baked into both APKs at build time. **Do not change the password without physical access to
+the tablet**: neither `app` nor `updater` could log in afterwards, and there would be nothing left to update them
+remotely.
 
-## Ключ подписи
+## Signing key
 
-Лежит вне репозитория: `~/.photoframe-keys/photoframe-release.jks` и `keystore.properties`.
-Создан один раз (`keytool -genkeypair ... -keyalg RSA -keysize 4096`). **Сделайте резервную копию.**
-Потеря ключа означает, что приложения на планшете больше нельзя обновить, только удалить и поставить заново.
+It lives outside the repository: `~/.photoframe-keys/photoframe-release.jks` and `keystore.properties`.
+It was created once (`keytool -genkeypair ... -keyalg RSA -keysize 4096`). **Back it up.**
+If the key is lost, the apps on the tablet can no longer be updated, only uninstalled and installed again.
 
-## Сборка и выпуск релиза
+## Building and releasing
 
-Нужны: JDK 11, Android SDK (platform 33, build-tools 33.0.1), Gradle 7.6.x, `rsvg-convert` для иконок.
+Requirements: JDK 11, Android SDK (platform 33, build-tools 33.0.1), Gradle 7.6.x, `rsvg-convert` for icons.
 
 ```sh
 GRADLE=/path/to/gradle-7.6.4/bin/gradle ./scripts/make-release.sh
 ```
 
-Скрипт собирает и подписывает оба APK и создаёт папку `release/`:
+The script builds and signs both APKs and creates a `release/` folder:
 `frame-<versionCode>.apk`, `version.json`, `updater.apk`.
 
-Чтобы выпустить новую версию `app`:
+To publish a new `app` version:
 
-1. Поднимите `versionCode` (и `versionName`) в `app/build.gradle`. Он должен строго расти.
-2. `./scripts/make-release.sh`.
-3. Скопируйте на NAS в `APP_FOLDER` файлы `frame-N.apk` и затем `version.json` (в таком порядке).
-4. Через ~15 минут updater подхватит версию. Ускорить: открыть Frame Updater и нажать «Обновить».
+1. Raise `versionCode` (and `versionName`) in `app/build.gradle`. It must strictly increase.
+2. Run `./scripts/make-release.sh`.
+3. Copy `frame-N.apk` and then `version.json` to `APP_FOLDER` on the NAS (in this order).
+4. Within ~15 minutes the updater picks it up. To speed up: open Frame Updater and press "Update".
 
-Битую версию лечат выпуском новой с большим `versionCode` (автоотката нет).
-Сам `updater` удалённо не обновляется: ставится по USB (`adb install -r release/updater.apk`).
+A broken release is fixed by publishing a new one with a higher `versionCode` (there is no automatic rollback).
+The `updater` itself is not updated remotely: install it over USB (`adb install -r release/updater.apk`).
 
-Иконки: `scripts/make-icons.sh` рисует `icons-src/*.svg` во все размеры.
+Icons: `scripts/make-icons.sh` renders `icons-src/*.svg` to all required sizes.
 
-## Первичная настройка планшета (по USB)
+## Initial tablet setup (over USB)
 
 ```sh
 adb install release/updater.apk
 adb install release/frame-N.apk
 adb shell am start -n dev.photoframe.updater/.StatusActivity
 
-# служба доступности для автоподтверждения установки
+# accessibility service that confirms installs
 adb shell settings put secure enabled_accessibility_services dev.photoframe.updater/dev.photoframe.updater.AutoInstallService
 adb shell settings put secure accessibility_enabled 1
 adb shell settings put secure install_non_market_apps 1
 
-# без этого Play Protect перехватывает установки окнами подтверждения
+# without this, Play Protect intercepts installs with confirmation dialogs
 adb shell settings put global package_verifier_enable 0
 adb shell settings put global verifier_verify_adb_installs 0
 adb shell pm hide com.android.vending
 
-# экран не гаснет при зарядке, Wi-Fi не засыпает
+# keep the screen on while charging, keep Wi-Fi awake
 adb shell settings put global stay_on_while_plugged_in 3
 adb shell settings put global wifi_sleep_policy 2
 ```
 
-Затем нажать «Домой» и выбрать **Photo Frame → Всегда**. Графический ключ/блокировку экрана отключить.
-Вернуть скрытое приложение: `adb shell pm unhide <пакет>`; список скрытых пакетов в `hidden-packages.txt`.
+Then press Home and choose **Photo Frame -> Always**. Disable the pattern/screen lock.
+To bring back a hidden app: `adb shell pm unhide <package>`; the list of hidden packages is in `hidden-packages.txt`.
 
-На Android 5.1 `adb shell` не может выключать приложения (`pm disable-user`), но может скрывать (`pm hide`)
-и удалять для пользователя (`pm uninstall -k --user 0`, **необратимо без сброса**).
+On Android 5.1 `adb shell` cannot disable apps (`pm disable-user`), but it can hide them (`pm hide`) and
+uninstall them for the user (`pm uninstall -k --user 0`, **irreversible without a factory reset**).
 
-## Диагностика
+## Troubleshooting
 
-- **Экран Frame Updater** (иконка с обновлением): установленная версия, версия на сервере,
-  состояние службы доступности, результат последней проверки, журнал (время UTC).
-- **На NAS:** `/home/frame-logs/<app>/<app>-YYYY-MM-DD.log` и `status.json`
-  (если `status.json` давно не обновлялся, рамка выключена или без сети).
-- **События:** `sync_ok`/`sync_fail`, `crash`, `watchdog_start_frame`, `update_check`,
+- **Frame Updater screen** (the icon with the refresh badge): installed version, version on the server,
+  accessibility service state, result of the last check, and the log (times are UTC).
+- **On the NAS:** `/home/frame-logs/<app>/<app>-YYYY-MM-DD.log` and `status.json`
+  (if `status.json` has not been updated for a long time, the frame is off or offline).
+- **Events:** `sync_ok`/`sync_fail`, `crash`, `watchdog_start_frame`, `update_check`,
   `install_requested`, `update_ok`/`update_failed`, `decode_fail`, `report_fail`.
-- **По USB:** `adb logcat -s FrameLog:V`.
+- **Over USB:** `adb logcat -s FrameLog:V`.
 
-Типичные причины, если обновление не ставится: выключена служба доступности (видно на экране updater
-и в `status.json` updater), включился Play Protect / вернулся Play Store, `versionCode` не больше установленного,
-SHA-256 в `version.json` не совпадает с файлом (сначала APK, потом `version.json`).
+Typical reasons an update is not installed: the accessibility service is off (visible on the updater screen and
+in the updater's `status.json`), Play Protect kicked in or the Play Store is back, `versionCode` is not greater
+than the installed one, or the SHA-256 in `version.json` does not match the file (upload the APK first,
+`version.json` last).
 
-## Ограничения
+## Limitations
 
-- Android 5.1: updater может работать только через системное окно установки, поэтому служба доступности обязательна.
-- Автоматического отката и оповещения о «молчащей» рамке нет.
-- Форматы фото: JPG, PNG, WebP, BMP, GIF (HEIC не поддерживается).
-- Планшет должен стоять на зарядке.
+- Android 5.1: the updater can only work through the system install dialog, so the accessibility service is required.
+- There is no automatic rollback and no alert when the frame goes silent.
+- Photo formats: JPG, PNG, WebP, BMP, GIF (HEIC is not supported).
+- The tablet has to stay plugged in.
